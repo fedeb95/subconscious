@@ -6,3 +6,4 @@ __pycache__/
 errors.log
 timing.log
 .DS_Store
+docs/demo-dashboard.html

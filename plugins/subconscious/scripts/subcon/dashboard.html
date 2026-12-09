@@ -213,7 +213,10 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
   // ---------------------------------------------------------------- filters
   const inProject = (m) => !state.project || m.project === state.project || m.project === "*";
+  // Same window everywhere: the last N calendar days, today included.
+  const windowStart = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (DATA.days - 1)); return d.getTime() / 1000; })();
   const injections = () => DATA.injections.filter((i) => {
+    if (i.ts < windowStart) return false;
     if (!state.project) return true;
     const m = memById[i.memory_id];
     return m ? inProject(m) : false;
@@ -273,11 +276,13 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
     return days;
   }
 
-  function niceMax(v) {
-    if (v <= 4) return 4;
-    const p = Math.pow(10, Math.floor(Math.log10(v)));
-    for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p;
-    return 10 * p;
+  // Integer ticks only (these are counts): step from 1-2-5 series, at most ~5 gridlines.
+  function niceScale(v) {
+    v = Math.max(v, 1);
+    for (let p = 1; ; p *= 10) for (const m of [1, 2, 5]) {
+      const step = m * p;
+      if (v / step <= 5) return { step, max: Math.ceil(v / step) * step };
+    }
   }
 
   function renderChart() {
@@ -300,17 +305,19 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
     if (!total) { box.append(el("div", { class: "empty" }, "Nothing has surfaced in this period yet. Silence is the default.")); return; }
     const W = Math.max(320, box.clientWidth), H = 200, m = { l: 32, r: 8, t: 10, b: 26 };
     const iw = W - m.l - m.r, ih = H - m.t - m.b;
-    const ymax = niceMax(Math.max(...days.map((d) => d.used + d.ignored + d.pending)));
+    const scale = niceScale(Math.max(...days.map((d) => d.used + d.ignored + d.pending)));
+    const ymax = scale.max;
     const band = iw / days.length, bw = Math.min(22, Math.max(4, band * 0.62));
     const y = (v) => m.t + ih - (v / ymax) * ih;
     const NS = "http://www.w3.org/2000/svg";
     const s = (tag, attrs) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); return n; };
     const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": `Intrusions per day over the last ${DATA.days} days` });
-    const ticks = ymax <= 4 ? [0, 1, 2, 3, 4] : [0, ymax / 4, ymax / 2, (3 * ymax) / 4, ymax];
+    const ticks = [];
+    for (let t = 0; t <= ymax; t += scale.step) ticks.push(t);
     for (const t of ticks) {
       svg.append(s("line", { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: t === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1 }));
       const lab = s("text", { x: m.l - 8, y: y(t) + 4, "text-anchor": "end", "font-size": 11, fill: "var(--text-secondary)" });
-      lab.textContent = Number.isInteger(t) ? t : t.toFixed(1);
+      lab.textContent = t;
       svg.append(lab);
     }
     days.forEach((d, i) => {

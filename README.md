@@ -4,6 +4,13 @@
 
 It's an experiment built on the idea of spontaneous retrieval (Li & Laird, AAAI 2015) and on recent work on proactive memory for agents: Proactive Memory Agent (Meta, 2026), Madeleine (2026), MemCog / ProactiveMemBench. Background consolidation borrows from Letta's sleep-time compute.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-dark.png">
+  <img alt="The Subconscious dashboard: memory counts, intrusion precision, intrusions per day split into used, ignored and pending, and the list of memories with one opened to show its cue, expansion and learned words" src="docs/dashboard-light.png">
+</picture>
+
+<sub>The built-in dashboard (`/subconscious:dashboard`), shown here with demo data.</sub>
+
 ## How it works
 
 ```
@@ -104,6 +111,8 @@ You can also start a prompt with "remember that…" (or the Italian "ricorda che
 - **memories**, searchable and filterable by kind, source and project. Each one opens to show its prospective cue, exact trigger, expansion, learned words with their weights, strength, and a button that copies the command to forget it;
 - **recent intrusions**: what surfaced, at which moment (before an action, on a prompt, after an error, in the background), with what score and outcome, and the situation that triggered it;
 - **associations**: the strongest learned word↔action edges, or the neighbours of a word you type.
+
+The screenshot at the top of this README comes from `python3 docs/demo.py --screenshot`, which builds a synthetic store for a made-up project and renders it (Playwright is needed only for the screenshot).
 
 `/subconscious:dashboard --serve` serves the same page live on `http://127.0.0.1:8765/` and re-reads the store on every reload. From a shell: `python3 plugins/subconscious/scripts/cli.py dashboard [--serve] [--port N] [--out FILE] [--no-open]`.
 

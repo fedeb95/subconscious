@@ -1,7 +1,7 @@
 # Subconscious
 
-Memoria involontaria per Claude Code: ricordi che riaffiorano da soli prima di un'azione, su una richiesta correlata o dopo un errore.
+Involuntary memory for Claude Code: memories that surface on their own before an action, on a related request, or after an error.
 
-La documentazione completa (funzionamento, comandi, configurazione, costi, privacy e limiti) è nel README alla radice del repository.
+Full documentation (how it works, commands, configuration, cost, privacy and limitations) is in the README at the repository root: https://github.com/fedeb95/subconscious
 
-Comandi: `/subconscious:remember`, `/subconscious:memories`, `/subconscious:log`, `/subconscious:forget`.
+Commands: `/subconscious:remember`, `/subconscious:memories`, `/subconscious:log`, `/subconscious:forget`.

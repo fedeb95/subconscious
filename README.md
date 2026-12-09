@@ -1,129 +1,129 @@
 # Subconscious
 
-**Memoria involontaria per Claude Code.** Ricordi di sessioni passate che riaffiorano da soli, senza che nessuno li cerchi: *prima* di un'azione (PreToolUse), quando arriva un prompt correlato (UserPromptSubmit) o subito dopo un errore (PostToolUseFailure). Il silenzio è il comportamento di default. Un ricordo emerge solo se supera una soglia, e ogni intrusione viene registrata e valutata (è stata usata oppure ignorata?).
+**Involuntary memory for Claude Code.** Memories from past sessions that surface on their own, without anyone asking for them: *before* an action (PreToolUse), when a related prompt arrives (UserPromptSubmit), or right after an error (PostToolUseFailure). Silence is the default: a memory surfaces only when it clears a threshold, and every intrusion is logged and evaluated (was it used, or ignored?).
 
-È un esperimento basato sull'idea del recupero spontaneo (Li & Laird, AAAI 2015) e sui lavori recenti sulla memoria proattiva negli agenti: Proactive Memory Agent (Meta, 2026), Madeleine (2026), MemCog / ProactiveMemBench. Il consolidamento in background riprende lo sleep-time compute di Letta.
+It's an experiment built on the idea of spontaneous retrieval (Li & Laird, AAAI 2015) and on recent work on proactive memory for agents: Proactive Memory Agent (Meta, 2026), Madeleine (2026), MemCog / ProactiveMemBench. Background consolidation borrows from Letta's sleep-time compute.
 
-## Come funziona
+## How it works
 
 ```
-               ┌──────────── CODIFICA (cosa ricordare) ────────────┐
-PostToolUse ──►│ episodi: azioni, errori, correzioni dell'utente    │
-Failure     ──►│ euristica: "X fallisce, Y funziona" → lezione       │
-Prompt      ──►│ "ricorda che…" → memoria esplicita                  │
-Stop/Compact──►│ consolidamento + ESPANSIONE DEI CUE (modello piccolo,│
-               │ opzionale, in background)                           │
-Stop        ──►│ grafo di CO-OCCORRENZA parole↔azioni per turno      │
+               ┌──────────── ENCODING (what to remember) ──────────┐
+PostToolUse ──►│ episodes: actions, errors, user corrections         │
+Failure     ──►│ heuristic: "X fails, Y works" → lesson              │
+Prompt      ──►│ "remember that…" → explicit memory                  │
+Stop/Compact──►│ consolidation + CUE EXPANSION (small model,         │
+               │ optional, in the background)                        │
+Stop        ──►│ CO-OCCURRENCE graph words↔actions, per turn         │
                └──────────────────┬─────────────────────────────────┘
                                   ▼
-                 SQLite + FTS5  (memorie con CUE PROSPETTICO:
-                 quando devono tornare, non solo cosa dicono;
-                 + sinonimi/situazioni + associazioni apprese)
+                 SQLite + FTS5  (memories with a PROSPECTIVE CUE:
+                 when they should come back, not just what they say;
+                 + synonyms/situations + learned associations)
                                   │
-               ┌──────────── RICHIAMO (involontario) ──────────────┐
-PreToolUse  ──►│ percorso veloce, sincrono, nessun LLM (~60 ms):     │
-Prompt      ──►│ trigger regex + profilo associativo della memoria,  │──► additionalContext
-               │ con 1 salto di propagazione sul grafo (PMI) e IDF   │
-Failure     ──►│ → punteggio → soglia → budget → periodo refrattario │
+               ┌──────────── RECALL (involuntary) ─────────────────┐
+PreToolUse  ──►│ fast path, synchronous, no LLM (~60 ms):            │
+Prompt      ──►│ regex trigger + the memory's associative profile,   │──► additionalContext
+               │ with 1 hop of spreading on the graph (PMI) and IDF  │
+Failure     ──►│ → score → threshold → budget → refractory period    │
                │                                                     │
-Prompt      ──►│ percorso lento (asyncRewake): attivazione diffusa   │──► exit 2 = interrompe
-               │ su prompt + attività recente della sessione, 2° hop │    Claude solo se
-               │ sulle entità, soglia più alta, gate LLM opzionale   │    ne vale la pena
+Prompt      ──►│ slow path (asyncRewake): spreading activation over  │──► exit 2 = interrupts
+               │ prompt + recent session activity, 2nd hop on        │    Claude only when
+               │ entities, higher threshold, optional LLM gate       │    it's worth it
                └──────────────────┬─────────────────────────────────┘
                                   ▼
-Stop ──► feedback: il ricordo è stato usato? importanza ± e apprendimento hebbiano
-         (le parole che l'hanno evocato diventano associazioni; se ignorato, si indeboliscono)
+Stop ──► feedback: was the memory used? importance ± and Hebbian learning
+         (the words that summoned it become associations; if ignored, they weaken)
 ```
 
-**Punteggio** = `rilevanza × (0.4 + 0.6 × importanza) × forza`
+**Score** = `relevance × (0.4 + 0.6 × importance) × strength`
 
-- *rilevanza*: un trigger esatto (strumento + regex sul comando o sul path) vale 0.85. A questo si combina la sovrapposizione tra la situazione e il **profilo** della memoria. Il profilo pesa le sue parti così: cue prospettico 1.0, associazioni apprese fino a 0.8, espansione 0.6, contenuto 0.5. Gli identificatori composti come `pnpm-lock.yaml` contano il doppio, le corrispondenze per prefisso ("pubblica" ~ "pubblicare") 0.8. Ogni sovrapposizione è pesata per IDF, così le parole che usi in ogni turno contano poco.
-- *importanza*: **non la decide un LLM**. Parte dalla fonte (esplicita 0.9 > correzione 0.8 > errore 0.7 > distillata 0.6 > euristica 0.55) e poi cambia solo con l'evidenza: sale se il ricordo viene usato, scende se viene ignorato.
-- *forza*: curva dell'oblio, la cui costante di tempo si allunga a ogni uso riuscito (effetto spaziatura).
+- *relevance*: an exact trigger (tool + regex on the command or path) is worth 0.85. It is combined with the overlap between the situation and the memory's **profile**, which weighs its parts as follows: prospective cue 1.0, learned associations up to 0.8, expansion 0.6, content 0.5. Compound identifiers such as `pnpm-lock.yaml` count double; prefix matches ("deploy" ~ "deployment", and Italian inflections too) count 0.8. Every overlap is weighted by IDF, so words you use in every turn barely count.
+- *importance*: **not decided by an LLM**. It starts from the source (explicit 0.9 > correction 0.8 > error 0.7 > distilled 0.6 > heuristic 0.55) and then changes only with evidence: it goes up when the memory is used and down when it's ignored.
+- *strength*: a forgetting curve whose time constant grows with every successful use (spacing effect).
 
-**Guardrail**: al massimo 1 ricordo per evento, 2 per turno e 12 per sessione. Lo stesso ricordo non torna prima di 30 minuti. Niente promemoria ridondanti: se Claude sta già facendo la cosa giusta, il ricordo resta in silenzio. I ricordi vengono iniettati come `<recollection>`, cioè come contesto e non come istruzioni.
+**Guardrails**: at most 1 memory per event, 2 per turn and 12 per session. The same memory doesn't come back within 30 minutes. No redundant reminders: if Claude is already doing the right thing, the memory stays silent. Memories are injected as `<recollection>`, i.e. as context, not as instructions.
 
-## Pertinenza oltre le parole
+## Relevance beyond words
 
-Il richiamo resta senza modelli e locale, ma non è più solo lessicale. Lo rendono possibile tre meccanismi:
+Recall stays local and model-free, but it is no longer purely lexical. Three mechanisms make that possible:
 
-1. **Espansione dei cue al salvataggio.** Ogni memoria riceve sinonimi in più lingue e 3-5 *situazioni ipotetiche* (richieste, comandi, path) in cui dovrebbe tornare. Le memorie distillate le ricevono già nel consolidamento. Quelle esplicite, le correzioni e le lezioni euristiche le ricevono in background con una sola chiamata batch al modello. Con `/subconscious:remember` è Claude stesso a scriverle (`--also`), senza costi aggiuntivi. Il modello lavora solo quando la memoria viene scritta: il richiamo resta un match nell'indice.
-2. **Grafo di co-occorrenza.** Ogni turno (le tue parole più ciò che Claude ha fatto) è una finestra. Le coppie di token che ricorrono insieme diventano archi, pesati con la PMI normalizzata e un minimo di 2 occorrenze. Al richiamo l'attivazione si propaga di un salto: se dici sempre "ship" e poi parte `make deploy-staging`, "ship it to staging" richiama la memoria sul deploy anche se non la nomini. Lo stesso conteggio fornisce l'IDF.
-3. **Apprendimento hebbiano.** Quando un ricordo viene usato, le parole della situazione che l'ha evocato entrano tra le sue associazioni (peso crescente, al massimo 30 per memoria). Se viene ignorato, le associazioni presenti in quella situazione si indeboliscono. Le parole onnipresenti non si imparano.
+1. **Cue expansion at write time.** Every memory gets multilingual synonyms and 3-5 *hypothetical situations* (requests, commands, paths) in which it should come back. Distilled memories get them during consolidation; explicit ones, corrections and heuristic lessons get them in the background, with a single batched model call. With `/subconscious:remember`, Claude writes them itself (`--also`) at no extra cost. The model only works when a memory is written: recall remains an index lookup.
+2. **Co-occurrence graph.** Every turn (your words plus what Claude did) is a window. Token pairs that keep appearing together become edges, weighted with normalized PMI and a minimum support of 2. At recall time activation spreads one hop: if you always say "ship" and then `make deploy-staging` runs, "ship it to staging" recalls the deploy memory even though you never named it. The same counts provide the IDF.
+3. **Hebbian learning.** When a memory is used, the words of the situation that summoned it join its associations (growing weight, at most 30 per memory). When it's ignored, the associations present in that situation weaken. Ubiquitous words are never learned.
 
-Puoi vedere tutto con `/subconscious:memories` (righe `also:` e `learned:`) e con `/subconscious:log` (dimensione del grafo, memorie in attesa di espansione). I database della versione precedente vengono migrati in automatico.
+You can inspect all of this with `/subconscious:memories` (the `also:` and `learned:` lines) and `/subconscious:log` (graph size, memories awaiting expansion). Databases from the previous version are migrated automatically.
 
-## Installazione
+## Installation
 
-Serve `python3` (3.9 o successivo, solo libreria standard) nel PATH. In CI il plugin è testato su Linux e macOS con Python 3.10 e 3.13.
+Requires `python3` (3.9 or later, standard library only) on the PATH. CI tests the plugin on Linux and macOS with Python 3.10 and 3.13.
 
-Il repository è anche un marketplace di plugin per Claude Code:
+The repository is also a Claude Code plugin marketplace:
 
 ```bash
 claude plugin marketplace add fedeb95/subconscious
 claude plugin install subconscious@subconscious-memory
 ```
 
-In alternativa, dentro una sessione: `/plugin marketplace add fedeb95/subconscious`, poi `/plugin install subconscious@subconscious-memory`.
+Or, inside a session: `/plugin marketplace add fedeb95/subconscious`, then `/plugin install subconscious@subconscious-memory`.
 
-Per lavorare sul codice puoi caricarlo direttamente dalla cartella:
+To work on the code, load it straight from the folder:
 
 ```bash
 claude --plugin-dir ./plugins/subconscious
 ```
 
-Le opzioni `use_llm` e `threshold` si cambiano da `/config`.
+The `use_llm` and `threshold` options can be changed from `/config`.
 
-## Struttura del repository
+## Repository layout
 
 ```
-.claude-plugin/marketplace.json   il marketplace (un solo plugin)
-plugins/subconscious/             il plugin: hook, script Python, comandi
-tests/                            test end-to-end (nessuna dipendenza, nessun modello reale)
-.github/workflows/tests.yml       CI: Linux e macOS, Python 3.10 e 3.13
+.claude-plugin/marketplace.json   the marketplace (a single plugin)
+plugins/subconscious/             the plugin: hooks, Python scripts, commands
+tests/                            end-to-end tests (no dependencies, no real model)
+.github/workflows/tests.yml       CI: Linux and macOS, Python 3.10 and 3.13
 ```
 
-## Comandi
+## Commands
 
-| Comando | A cosa serve |
+| Command | What it does |
 |---|---|
-| `/subconscious:remember <testo>` | Claude trasforma il testo in una memoria con cue prospettico, sinonimi e situazioni d'esempio (`--also`), ed eventualmente un trigger regex, e la salva |
-| `/subconscious:memories [--all]` | Cosa contiene la memoria per questo progetto: importanza, cue, quante volte è emersa ed è stata usata |
-| `/subconscious:log` | Le ultime intrusioni, cosa le ha innescate, l'esito e la **precisione delle intrusioni** |
-| `/subconscious:forget <id>` | Cancella una memoria |
+| `/subconscious:remember <text>` | Claude turns the text into a memory with a prospective cue, synonyms and example situations (`--also`), plus a regex trigger when it fits, and stores it |
+| `/subconscious:memories [--all]` | What the memory holds for this project: importance, cue, how often each memory surfaced and was used |
+| `/subconscious:log` | Recent intrusions, what triggered them, their outcome, and the overall **intrusion precision** |
+| `/subconscious:forget <id>` | Delete a memory |
 
-Puoi anche scrivere nel prompt "ricorda che…": viene salvato come memoria esplicita.
+You can also start a prompt with "remember that…" (or the Italian "ricorda che…"): it is stored as an explicit memory.
 
-## Configurazione avanzata
+## Advanced configuration
 
-Le impostazioni avanzate si mettono in `config.json`, dentro la cartella dati del plugin (`~/.claude/plugins/data/subconscious-…/`). Vedi `plugins/subconscious/scripts/subcon/config.py` per tutte le chiavi: `deep_threshold`, `max_per_turn`, `refractory_minutes`, `half_life_days`, `llm_command`…
+Advanced settings go in `config.json`, inside the plugin's data folder (`~/.claude/plugins/data/subconscious-…/`). See `plugins/subconscious/scripts/subcon/config.py` for every key: `deep_threshold`, `max_per_turn`, `refractory_minutes`, `half_life_days`, `llm_command`…
 
-- `SUBCON_DISABLE=1` disattiva il plugin per una sessione.
-- `SUBCON_DEBUG=1` registra la latenza di ogni hook in `timing.log`.
-- Gli errori non bloccano mai Claude Code: finiscono in `errors.log`.
+- `SUBCON_DISABLE=1` turns the plugin off for a session.
+- `SUBCON_DEBUG=1` logs every hook's latency to `timing.log`.
+- Errors never block Claude Code: they go to `errors.log`.
 
-## Costi e privacy
+## Cost and privacy
 
-- Il percorso veloce non chiama mai un modello.
-- Con `use_llm` attivo, `claude -p --model haiku` gira **solo in background** in tre casi: (1) per consolidare una sessione, e solo se c'è stata una correzione, una risoluzione o almeno due errori; (2) per espandere i cue delle memorie nuove, in batch da 8, una volta sola per memoria; (3) per approvare un'interruzione del percorso lento. Usa la tua autenticazione di Claude Code. I processi figli girano con gli hook disattivati e con `SUBCON_INTERNAL=1`, per evitare ricorsioni.
-- Tutto resta in locale, in un file SQLite. Disinstallando il plugin, la cartella dati viene cancellata (a meno di usare `--keep-data`).
-- Il prompt di consolidamento chiede di non salvare segreti, ma il plugin non li filtra in modo attivo. Controlla con `/subconscious:memories`.
+- The fast path never calls a model.
+- With `use_llm` on, `claude -p --model haiku` runs **only in the background**, in three cases: (1) to consolidate a session, and only if there was a correction, a fix or at least two errors; (2) to expand the cues of new memories, in batches of 8, once per memory; (3) to approve a slow-path interruption. It uses your Claude Code authentication. Child processes run with hooks disabled and `SUBCON_INTERNAL=1`, to prevent recursion.
+- Everything stays local, in a SQLite file. Uninstalling the plugin deletes the data folder (unless you pass `--keep-data`).
+- The consolidation prompt asks the model not to store secrets, but the plugin doesn't actively filter them. Check with `/subconscious:memories`.
 
-## Test
+## Tests
 
 ```bash
-python3 tests/test_scenario.py      # 22 controlli end-to-end, senza LLM
-python3 tests/test_associations.py  # migrazione, espansione, hebbiano, co-occorrenza (14 controlli)
-python3 tests/test_llm_path.py      # consolidamento e gate con un modello finto
+python3 tests/test_scenario.py      # 22 end-to-end checks, no LLM
+python3 tests/test_associations.py  # migration, expansion, Hebbian, co-occurrence (14 checks)
+python3 tests/test_llm_path.py      # consolidation and gate with a mock model
 ```
 
-## Limiti noti
+## Known limitations
 
-- Senza modello, una memoria nuova che non ha parole in comune con la situazione resta muta finché il grafo e l'apprendimento hebbiano non accumulano esperienza. Il grafo serve ad associare, non capisce il significato. I passi successivi sono un demone di embedding locali e, più avanti, un encoder associativo appreso dai tuoi log alla Madeleine (coppie situazione → memoria usata).
-- La propagazione è tarata in modo prudente: l'associazione da sola raramente supera la soglia del percorso veloce, mentre aiuta molto quando c'è anche un indizio letterale.
-- "Usato" si misura con un'approssimazione: i token nuovi del ricordo compaiono in ciò che Claude dice o fa dopo. È rumorosa, ma basta per regolare l'importanza nel tempo.
-- Le soglie sono tarate a mano. Per calibrarle davvero serve un replay di trace reali, oppure un benchmark come Terminal-Bench o ProactiveMemBench, confrontando i risultati con e senza il plugin.
+- Without a model, a new memory that shares no words with the situation stays silent until the graph and Hebbian learning have accumulated experience. The graph associates; it doesn't understand meaning. Next steps are a local embedding daemon and, later, an associative encoder learned from your own logs, Madeleine-style (situation → used memory pairs).
+- Spreading is tuned conservatively: an association alone rarely clears the fast-path threshold, but it helps a lot when there's also a literal cue.
+- "Used" is measured by a proxy: the memory's novel tokens show up in what Claude says or does next. It's noisy, but good enough to adjust importance over time.
+- Thresholds are hand-tuned. Calibrating them properly needs a replay of real traces, or a benchmark such as Terminal-Bench or ProactiveMemBench, comparing results with and without the plugin.
 
-## Licenza
+## License
 
-MIT, vedi `LICENSE`.
+MIT, see `LICENSE`.

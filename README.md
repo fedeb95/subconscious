@@ -78,7 +78,7 @@ The `use_llm` and `threshold` options can be changed from `/config`.
 
 ```
 .claude-plugin/marketplace.json   the marketplace (a single plugin)
-plugins/subconscious/             the plugin: hooks, Python scripts, commands
+plugins/subconscious/             the plugin: hooks, Python scripts, commands, dashboard
 tests/                            end-to-end tests (no dependencies, no real model)
 .github/workflows/tests.yml       CI: Linux and macOS, Python 3.10 and 3.13
 ```
@@ -91,8 +91,21 @@ tests/                            end-to-end tests (no dependencies, no real mod
 | `/subconscious:memories [--all]` | What the memory holds for this project: importance, cue, how often each memory surfaced and was used |
 | `/subconscious:log` | Recent intrusions, what triggered them, their outcome, and the overall **intrusion precision** |
 | `/subconscious:forget <id>` | Delete a memory |
+| `/subconscious:dashboard [--serve]` | Open the dashboard (below) |
 
 You can also start a prompt with "remember that…" (or the Italian "ricorda che…"): it is stored as an explicit memory.
+
+## Dashboard
+
+`/subconscious:dashboard` writes a read-only page to the plugin's data folder and opens it in your browser. It's a single self-contained HTML file: no dependencies, nothing loaded from the network, light and dark mode. It shows:
+
+- **at a glance**: active and dormant memories, intrusions in the last 30 days, intrusion precision (used / judged), size of the association graph, work still queued (cue expansion, raw episodes);
+- **intrusions per day**, split into used / ignored / pending, with a tooltip on hover and a table view;
+- **memories**, searchable and filterable by kind, source and project. Each one opens to show its prospective cue, exact trigger, expansion, learned words with their weights, strength, and a button that copies the command to forget it;
+- **recent intrusions**: what surfaced, at which moment (before an action, on a prompt, after an error, in the background), with what score and outcome, and the situation that triggered it;
+- **associations**: the strongest learned word↔action edges, or the neighbours of a word you type.
+
+`/subconscious:dashboard --serve` serves the same page live on `http://127.0.0.1:8765/` and re-reads the store on every reload. From a shell: `python3 plugins/subconscious/scripts/cli.py dashboard [--serve] [--port N] [--out FILE] [--no-open]`.
 
 ## Advanced configuration
 
@@ -115,6 +128,7 @@ Advanced settings go in `config.json`, inside the plugin's data folder (`~/.clau
 python3 tests/test_scenario.py      # 22 end-to-end checks, no LLM
 python3 tests/test_associations.py  # migration, expansion, Hebbian, co-occurrence (14 checks)
 python3 tests/test_llm_path.py      # consolidation and gate with a mock model
+python3 tests/test_dashboard.py     # dashboard file, embedded data safety, live server
 ```
 
 ## Known limitations

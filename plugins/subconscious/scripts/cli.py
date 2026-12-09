@@ -6,6 +6,7 @@
   cli.py [--data DIR] log [--n 20]
   cli.py [--data DIR] forget <id>
   cli.py [--data DIR] stats
+  cli.py [--data DIR] dashboard [--out FILE] [--no-open] [--serve [--port 8765]]
 """
 from __future__ import annotations
 
@@ -49,6 +50,11 @@ def main(argv=None) -> int:
     f = sub.add_parser("forget")
     f.add_argument("id")
     sub.add_parser("stats")
+    dsh = sub.add_parser("dashboard", help="read-only HTML dashboard of the subconscious")
+    dsh.add_argument("--out", help="where to write the page (default: <data>/dashboard.html)")
+    dsh.add_argument("--no-open", action="store_true", help="don't open it in the browser")
+    dsh.add_argument("--serve", action="store_true", help="serve it live on 127.0.0.1 instead of writing a file")
+    dsh.add_argument("--port", type=int, default=8765)
     args = ap.parse_args(argv)
 
     ddir = C.data_dir(args.data)
@@ -104,6 +110,22 @@ def main(argv=None) -> int:
     elif args.cmd == "forget":
         n = conn.execute("DELETE FROM memories WHERE id = ?", (args.id,)).rowcount
         print("forgotten" if n else "no such memory")
+    elif args.cmd == "dashboard":
+        from subcon import dashboard as DB
+        if args.serve:
+            conn.close()
+            DB.serve(ddir, cfg, args.port)
+            return 0
+        out = DB.write(conn, cfg, ddir, Path(args.out).expanduser() if args.out else None)
+        print(f"dashboard written to {out}")
+        if not args.no_open:
+            import webbrowser
+            opened = False
+            try:
+                opened = webbrowser.open(out.resolve().as_uri())
+            except Exception:
+                pass
+            print("opened in your browser" if opened else "open it in a browser to view it")
     elif args.cmd == "stats":
         m = conn.execute("SELECT COUNT(*) n, SUM(active) a FROM memories").fetchone()
         i = conn.execute("""SELECT COUNT(*) n, SUM(outcome='used') u, SUM(outcome='ignored') g FROM injections""").fetchone()

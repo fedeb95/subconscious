@@ -25,3 +25,5 @@ jobs:
         run: python tests/test_associations.py
       - name: LLM path with a mock model
         run: python tests/test_llm_path.py
+      - name: Dashboard
+        run: python tests/test_dashboard.py

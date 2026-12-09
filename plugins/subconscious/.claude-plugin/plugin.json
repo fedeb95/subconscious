@@ -1,7 +1,7 @@
 {
   "name": "subconscious",
   "displayName": "Subconscious",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Involuntary memory for Claude Code: memories that surface on their own, before an action or after an error, without being asked for.",
   "author": {
     "name": "fedeb95",

@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Subconscious</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface-1: #ffffff; --surface-2: #f3f3f3;
+  --text-primary: #191919; --text-secondary: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894;
+  --accent: #257de0; --meter-track: #e7e7e7;
+}
+@media (prefers-color-scheme: dark) {
+  .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface-1: #191919; --surface-2: #222222;
+    --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
+    --accent: #338ced; --meter-track: #303030;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root {
+  background: var(--page); color: var(--text-primary); min-height: 100vh;
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+  padding: 28px clamp(16px, 4vw, 48px) 64px;
+}
+.wrap { max-width: 1180px; margin: 0 auto; }
+header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+h1 { font-size: 22px; margin: 0 0 4px; font-weight: 650; letter-spacing: -0.01em; }
+h2 { font-size: 15px; margin: 0; font-weight: 620; }
+.sub, .muted { color: var(--text-secondary); }
+.sub { font-size: 13px; }
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+select, input[type=search], input[type=text], button {
+  font: inherit; color: var(--text-primary); background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; min-height: 34px;
+}
+button { cursor: pointer; }
+button:hover, select:hover { border-color: var(--axis); }
+label.check { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 13px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile, .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; }
+.tile { padding: 14px 16px; }
+.tile .k { font-size: 12.5px; color: var(--text-secondary); }
+.tile .v { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; margin: 2px 0; letter-spacing: -0.01em; }
+.tile .s { font-size: 12.5px; color: var(--text-secondary); }
+.card { padding: 16px 18px; margin-bottom: 16px; }
+.card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.legend { display: flex; gap: 14px; font-size: 12.5px; color: var(--text-secondary); }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: var(--c); }
+#chart { position: relative; }
+#chart svg { display: block; width: 100%; }
+.tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 10px; font-size: 12.5px; box-shadow: 0 4px 16px rgba(0,0,0,.12); white-space: nowrap; display: none; z-index: 5; }
+.tip b { display: block; margin-bottom: 2px; }
+.tip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+.empty { color: var(--text-secondary); padding: 18px 0; text-align: center; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; font-weight: 560; color: var(--text-secondary); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--grid); }
+td { padding: 7px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.mem { border-top: 1px solid var(--grid); }
+.mem:first-child { border-top: 0; }
+.mem-row { display: grid; grid-template-columns: 1fr 190px; gap: 16px; padding: 11px 4px; cursor: pointer; align-items: start; }
+.mem-row:hover { background: var(--surface-2); border-radius: 8px; }
+.mem-text { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.mem.open .mem-text { -webkit-line-clamp: unset; }
+.badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+.badge { font-size: 11.5px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-secondary); }
+.badge.dormant { border-style: dashed; }
+.meter { height: 6px; border-radius: 3px; background: var(--meter-track); overflow: hidden; margin: 6px 0 4px; }
+.meter > div { height: 100%; border-radius: 3px; background: var(--accent); }
+.stat-line { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.details { display: none; padding: 4px 4px 14px; }
+.mem.open .details { display: grid; grid-template-columns: 130px 1fr; gap: 6px 14px; font-size: 13px; }
+.details dt { color: var(--text-secondary); }
+.details dd { margin: 0; overflow-wrap: anywhere; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.chip { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); }
+.chip small { color: var(--text-secondary); margin-left: 4px; font-variant-numeric: tabular-nums; }
+.outcome { white-space: nowrap; }
+.outcome i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; background: var(--c); }
+.cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); } .mem-row { grid-template-columns: 1fr; } }
+.edge { display: grid; grid-template-columns: minmax(0, 1fr) 90px 44px; gap: 10px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--grid); font-size: 13px; }
+.edge .meter { margin: 0; }
+.more { margin-top: 10px; }
+.clip { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scroll-x { overflow-x: auto; }
+@media (max-width: 600px) { .clip { max-width: 46vw; } .viz-root { padding: 20px 12px 48px; } .card { padding: 14px 12px; } }
+.sr { position: absolute; left: -9999px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Subconscious</h1>
+      <div class="sub" id="meta"></div>
+    </div>
+    <div class="controls">
+      <label class="sr" for="project">Project</label>
+      <select id="project"></select>
+    </div>
+  </header>
+
+  <section class="tiles" id="tiles"></section>
+
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <h2>Intrusions per day</h2>
+        <div class="sub" id="chart-sub"></div>
+      </div>
+      <div class="controls">
+        <div class="legend" id="legend"></div>
+        <button id="chart-toggle" type="button">Table</button>
+      </div>
+    </div>
+    <div id="chart"><div class="tip" id="tip"></div></div>
+    <div id="chart-table" hidden></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2 id="mem-title">Memories</h2>
+      <div class="controls">
+        <input type="search" id="q" placeholder="Search content, cues, learned words…" aria-label="Search memories" size="30">
+        <select id="kind" aria-label="Kind"></select>
+        <select id="source" aria-label="Source"></select>
+        <select id="sort" aria-label="Sort">
+          <option value="importance">Sort: importance</option>
+          <option value="last_fired">Sort: last surfaced</option>
+          <option value="used">Sort: times used</option>
+          <option value="created">Sort: newest</option>
+        </select>
+        <label class="check"><input type="checkbox" id="dormant"> dormant</label>
+      </div>
+    </div>
+    <div id="memories"></div>
+    <button class="more" id="mem-more" type="button" hidden>Show more</button>
+  </section>
+
+  <div class="cols">
+    <section class="card">
+      <div class="card-head">
+        <h2>Recent intrusions</h2>
+        <select id="outcome" aria-label="Outcome">
+          <option value="">All outcomes</option>
+          <option value="used">Used</option>
+          <option value="ignored">Ignored</option>
+          <option value="pending">Pending</option>
+        </select>
+      </div>
+      <div id="intrusions" class="scroll-x"></div>
+      <button class="more" id="inj-more" type="button" hidden>Show more</button>
+    </section>
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>Associations</h2>
+          <div class="sub" id="graph-sub"></div>
+        </div>
+        <input type="text" id="word" placeholder="A word, e.g. deploy" aria-label="Find associations of a word" size="18">
+      </div>
+      <div id="edges"></div>
+    </section>
+  </div>
+</div>
+</div>
+
+<script type="application/json" id="data">__SUBCONSCIOUS_DATA__</script>
+<script>
+(() => {
+  const DATA = JSON.parse(document.getElementById("data").textContent);
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, props = {}, ...kids) => {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === "class") n.className = v;
+      else if (k === "style") n.setAttribute("style", v);
+      else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+      else n.setAttribute(k, v);
+    }
+    for (const k of kids.flat()) if (k != null) n.append(k.nodeType ? k : document.createTextNode(String(k)));
+    return n;
+  };
+  const fmtDate = (t) => t ? new Date(t * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "never";
+  const fmtDay = (d) => d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  const ago = (t) => {
+    if (!t) return "never";
+    const s = Date.now() / 1000 - t;
+    if (s < 3600) return Math.max(1, Math.round(s / 60)) + " min ago";
+    if (s < 86400) return Math.round(s / 3600) + " h ago";
+    return Math.round(s / 86400) + " d ago";
+  };
+  const OUT = {
+    used:    { label: "Used",    color: "var(--series-1)", mark: "✓" },
+    ignored: { label: "Ignored", color: "var(--series-2)", mark: "✕" },
+    pending: { label: "Pending", color: "var(--series-3)", mark: "…" },
+  };
+  const EVENT = { pretool: "before action", prompt: "on prompt", failure: "after error", deep: "background" };
+  const memById = Object.fromEntries(DATA.memories.map((m) => [m.id, m]));
+  const state = { project: "", memLimit: 40, injLimit: 25 };
+
+  // ---------------------------------------------------------------- filters
+  const inProject = (m) => !state.project || m.project === state.project || m.project === "*";
+  const injections = () => DATA.injections.filter((i) => {
+    if (!state.project) return true;
+    const m = memById[i.memory_id];
+    return m ? inProject(m) : false;
+  });
+
+  // ---------------------------------------------------------------- header
+  $("meta").textContent = `Involuntary memory for Claude Code · generated ${fmtDate(DATA.generated_at)} · ${DATA.data_dir}`;
+  const psel = $("project");
+  psel.append(el("option", { value: "" }, "All projects"));
+  for (const p of DATA.projects) {
+    psel.append(el("option", { value: p.key, title: p.key }, `${p.label} (${p.memories})`));
+  }
+  psel.addEventListener("change", () => { state.project = psel.value; state.memLimit = 40; renderAll(); });
+
+  // ---------------------------------------------------------------- tiles
+  function renderTiles() {
+    const mems = DATA.memories.filter(inProject);
+    const active = mems.filter((m) => m.active).length;
+    const inj = injections();
+    const used = inj.filter((i) => i.outcome === "used").length;
+    const ignored = inj.filter((i) => i.outcome === "ignored").length;
+    const pending = inj.length - used - ignored;
+    const judged = used + ignored;
+    const tile = (k, v, s) => el("div", { class: "tile" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v), el("div", { class: "s" }, s));
+    $("tiles").replaceChildren(
+      tile("Active memories", active.toLocaleString(), `${mems.length - active} dormant`),
+      tile(`Intrusions, last ${DATA.days} days`, inj.length.toLocaleString(), `${pending} awaiting feedback`),
+      tile("Intrusion precision", judged ? Math.round((100 * used) / judged) + "%" : "–",
+           judged ? `${used} used of ${judged} judged` : "no feedback yet"),
+      tile("Association graph", DATA.graph.turns.toLocaleString() + " turns", `${DATA.graph.edges_total.toLocaleString()} edges with support ≥ 2`),
+      tile("Still to process", `${DATA.pending.expansion}`, `memories awaiting cue expansion · ${DATA.pending.episodes} raw episodes`),
+    );
+  }
+
+  // ---------------------------------------------------------------- chart
+  let showTable = false;
+  $("legend").replaceChildren(...["used", "ignored", "pending"].map((k) =>
+    el("span", { style: `--c:${OUT[k].color}` }, OUT[k].label)));
+  $("chart-toggle").addEventListener("click", () => {
+    showTable = !showTable;
+    $("chart-toggle").textContent = showTable ? "Chart" : "Table";
+    renderChart();
+  });
+
+  function dailySeries() {
+    const days = [];
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    for (let k = DATA.days - 1; k >= 0; k--) {
+      const d = new Date(start); d.setDate(start.getDate() - k);
+      days.push({ date: d, key: d.toDateString(), used: 0, ignored: 0, pending: 0 });
+    }
+    const idx = Object.fromEntries(days.map((d, i) => [d.key, i]));
+    for (const i of injections()) {
+      const key = new Date(i.ts * 1000).toDateString();
+      if (key in idx) days[idx[key]][i.outcome || "pending"]++;
+    }
+    return days;
+  }
+
+  function niceMax(v) {
+    if (v <= 4) return 4;
+    const p = Math.pow(10, Math.floor(Math.log10(v)));
+    for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p;
+    return 10 * p;
+  }
+
+  function renderChart() {
+    const days = dailySeries();
+    const total = days.reduce((s, d) => s + d.used + d.ignored + d.pending, 0);
+    $("chart-sub").textContent = `${total} intrusions · each bar is one day, split by whether Claude used the recollection`;
+    const box = $("chart"), tbl = $("chart-table"), tip = $("tip");
+    box.querySelector("svg")?.remove();
+    box.querySelector(".empty")?.remove();
+    box.hidden = showTable; tbl.hidden = !showTable;
+    if (showTable) {
+      const rows = days.filter((d) => d.used + d.ignored + d.pending > 0).reverse();
+      tbl.replaceChildren(rows.length ? el("table", {},
+        el("thead", {}, el("tr", {}, el("th", {}, "Day"), ...["used", "ignored", "pending"].map((k) => el("th", { class: "num" }, OUT[k].label)), el("th", { class: "num" }, "Total"))),
+        el("tbody", {}, rows.map((d) => el("tr", {}, el("td", {}, fmtDay(d.date)),
+          el("td", { class: "num" }, d.used), el("td", { class: "num" }, d.ignored), el("td", { class: "num" }, d.pending),
+          el("td", { class: "num" }, d.used + d.ignored + d.pending))))) : el("div", { class: "empty" }, "No intrusions in this period."));
+      return;
+    }
+    if (!total) { box.append(el("div", { class: "empty" }, "Nothing has surfaced in this period yet. Silence is the default.")); return; }
+    const W = Math.max(320, box.clientWidth), H = 200, m = { l: 32, r: 8, t: 10, b: 26 };
+    const iw = W - m.l - m.r, ih = H - m.t - m.b;
+    const ymax = niceMax(Math.max(...days.map((d) => d.used + d.ignored + d.pending)));
+    const band = iw / days.length, bw = Math.min(22, Math.max(4, band * 0.62));
+    const y = (v) => m.t + ih - (v / ymax) * ih;
+    const NS = "http://www.w3.org/2000/svg";
+    const s = (tag, attrs) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); return n; };
+    const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": `Intrusions per day over the last ${DATA.days} days` });
+    const ticks = ymax <= 4 ? [0, 1, 2, 3, 4] : [0, ymax / 4, ymax / 2, (3 * ymax) / 4, ymax];
+    for (const t of ticks) {
+      svg.append(s("line", { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: t === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1 }));
+      const lab = s("text", { x: m.l - 8, y: y(t) + 4, "text-anchor": "end", "font-size": 11, fill: "var(--text-secondary)" });
+      lab.textContent = Number.isInteger(t) ? t : t.toFixed(1);
+      svg.append(lab);
+    }
+    days.forEach((d, i) => {
+      const cx = m.l + band * i + band / 2;
+      const step = Math.ceil(days.length / (W < 600 ? 4 : 6));
+      if ((i % step === 0 && days.length - 1 - i >= step / 2) || i === days.length - 1) {
+        const last = i === days.length - 1, first = i === 0;
+        const lab = s("text", { x: last ? W - m.r : first ? m.l : cx, y: H - 8, "text-anchor": last ? "end" : first ? "start" : "middle",
+                                "font-size": 11, fill: "var(--text-secondary)" });
+        lab.textContent = fmtDay(d.date);
+        svg.append(lab);
+      }
+      const segs = ["used", "ignored", "pending"].filter((k) => d[k] > 0);
+      let acc = 0;
+      segs.forEach((k, j) => {
+        const y0 = y(acc), y1 = y(acc + d[k]);
+        acc += d[k];
+        const top = j === segs.length - 1;
+        const x0 = cx - bw / 2, h = Math.max(1, y0 - y1 - (j > 0 ? 2 : 0));   // 2px surface gap between segments
+        const yt = y0 - (j > 0 ? 2 : 0) - h;
+        const r = top ? Math.min(4, bw / 2, h) : 0;
+        const path = `M${x0},${yt + h} V${yt + r} Q${x0},${yt} ${x0 + r},${yt} H${x0 + bw - r} Q${x0 + bw},${yt} ${x0 + bw},${yt + r} V${yt + h} Z`;
+        svg.append(s("path", { d: path, fill: OUT[k].color }));
+      });
+      const hit = s("rect", { x: m.l + band * i, y: m.t, width: band, height: ih, fill: "transparent" });
+      hit.addEventListener("mouseenter", () => {
+        const n = d.used + d.ignored + d.pending;
+        tip.replaceChildren(el("b", {}, `${fmtDay(d.date)} · ${n} intrusion${n === 1 ? "" : "s"}`),
+          ...["used", "ignored", "pending"].map((k) => el("div", {}, el("i", { style: `background:${OUT[k].color}` }), `${OUT[k].label}: ${d[k]}`)));
+        tip.style.display = "block";
+        const tx = Math.min(Math.max(cx - tip.offsetWidth / 2, 0), W - tip.offsetWidth);
+        tip.style.left = tx + "px"; tip.style.top = Math.max(0, y(n) - tip.offsetHeight - 10) + "px";
+      });
+      hit.addEventListener("mouseleave", () => { tip.style.display = "none"; });
+      svg.append(hit);
+    });
+    box.prepend(svg);
+  }
+
+  // ---------------------------------------------------------------- memories
+  const kinds = [...new Set(DATA.memories.map((m) => m.kind))].sort();
+  const sources = [...new Set(DATA.memories.map((m) => m.source))].sort();
+  $("kind").replaceChildren(el("option", { value: "" }, "All kinds"), ...kinds.map((k) => el("option", { value: k }, k)));
+  $("source").replaceChildren(el("option", { value: "" }, "All sources"), ...sources.map((k) => el("option", { value: k }, k)));
+  for (const id of ["q", "kind", "source", "sort", "dormant"]) $(id).addEventListener("input", () => { state.memLimit = 40; renderMemories(); });
+  $("mem-more").addEventListener("click", () => { state.memLimit += 40; renderMemories(); });
+
+  const projLabel = (k) => k === "*" ? "global" : (DATA.projects.find((p) => p.key === k)?.label || k);
+
+  function renderMemories() {
+    const q = $("q").value.trim().toLowerCase(), kind = $("kind").value, source = $("source").value;
+    const sort = $("sort").value, dormant = $("dormant").checked;
+    let list = DATA.memories.filter((m) => inProject(m) && (dormant || m.active) && (!kind || m.kind === kind) && (!source || m.source === source));
+    if (q) list = list.filter((m) => [m.content, m.cue_text, m.also, m.cue_pattern, m.id, m.learned.map((l) => l[0]).join(" ")].join(" ").toLowerCase().includes(q));
+    const key = { importance: (m) => m.importance, last_fired: (m) => m.last_fired || 0, used: (m) => m.used, created: (m) => m.created }[sort];
+    list.sort((a, b) => key(b) - key(a));
+    $("mem-title").textContent = `Memories (${list.length})`;
+    const box = $("memories");
+    if (!list.length) { box.replaceChildren(el("div", { class: "empty" }, "No memories match.")); $("mem-more").hidden = true; return; }
+    box.replaceChildren(...list.slice(0, state.memLimit).map(memoryNode));
+    $("mem-more").hidden = list.length <= state.memLimit;
+  }
+
+  function memoryNode(m) {
+    const node = el("div", { class: "mem" });
+    const trigger = [m.cue_tools && `tools: ${m.cue_tools}`, m.cue_pattern && `/${m.cue_pattern}/`].filter(Boolean).join("  ·  ");
+    const forget = `/subconscious:forget ${m.id}`;
+    const row = el("div", { class: "mem-row", tabindex: "0", role: "button", "aria-expanded": "false" },
+      el("div", {},
+        el("div", { class: "mem-text" }, m.content),
+        el("div", { class: "badges" },
+          el("span", { class: "badge" }, m.kind), el("span", { class: "badge" }, m.source),
+          el("span", { class: "badge", title: m.project }, projLabel(m.project)),
+          m.active ? null : el("span", { class: "badge dormant" }, "dormant"),
+          m.expanded || !m.active ? null : el("span", { class: "badge" }, "awaiting expansion"))),
+      el("div", {},
+        el("div", { class: "stat-line" }, `importance ${m.importance.toFixed(2)}`),
+        el("div", { class: "meter", title: `importance ${m.importance}` }, el("div", { style: `width:${Math.round(m.importance * 100)}%` })),
+        el("div", { class: "stat-line" }, `surfaced ${m.fired} · used ${m.used} · ignored ${m.ignored}`)));
+    const dl = el("dl", { class: "details" },
+      el("dt", {}, "Comes back when"), el("dd", {}, m.cue_text || "—"),
+      el("dt", {}, "Exact trigger"), el("dd", { class: "mono" }, trigger || "—"),
+      el("dt", {}, "Also when"), el("dd", {}, m.also || (m.active ? "not expanded yet" : "—")),
+      el("dt", {}, "Learned words"), el("dd", {}, m.learned.length
+        ? el("div", { class: "chips" }, m.learned.map(([t, w]) => el("span", { class: "chip" }, t, el("small", {}, w.toFixed(2)))))
+        : "none yet: learned when the memory is used"),
+      el("dt", {}, "Strength"), el("dd", {}, `${m.strength.toFixed(2)} (forgetting curve)`),
+      el("dt", {}, "Created"), el("dd", {}, fmtDate(m.created)),
+      el("dt", {}, "Last surfaced"), el("dd", {}, m.last_fired ? `${fmtDate(m.last_fired)} (${ago(m.last_fired)})` : "never"),
+      el("dt", {}, "ID"), el("dd", { class: "mono" }, m.id, "  ",
+        el("button", { type: "button", title: "Copy the command that deletes this memory", onclick: (e) => {
+          e.stopPropagation(); navigator.clipboard?.writeText(forget); e.target.textContent = "Copied";
+        } }, "Copy forget command")));
+    const toggle = () => { node.classList.toggle("open"); row.setAttribute("aria-expanded", node.classList.contains("open")); };
+    row.addEventListener("click", toggle);
+    row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+    node.append(row, dl);
+    return node;
+  }
+
+  // ---------------------------------------------------------------- intrusions
+  $("outcome").addEventListener("input", () => { state.injLimit = 25; renderIntrusions(); });
+  $("inj-more").addEventListener("click", () => { state.injLimit += 50; renderIntrusions(); });
+  function renderIntrusions() {
+    const want = $("outcome").value;
+    const all = injections().filter((i) => !want || (i.outcome || "pending") === want);
+    const list = all.slice(0, state.injLimit);
+    $("inj-more").hidden = all.length <= state.injLimit;
+    if (!list.length) { $("intrusions").replaceChildren(el("div", { class: "empty" }, "No intrusions to show.")); return; }
+    $("intrusions").replaceChildren(el("table", {},
+      el("thead", {}, el("tr", {}, el("th", {}, "When"), el("th", {}, "Memory"), el("th", { class: "num" }, "Score"), el("th", {}, "Outcome"))),
+      el("tbody", {}, list.map((i) => {
+        const m = memById[i.memory_id], o = OUT[i.outcome || "pending"];
+        return el("tr", {},
+          el("td", { title: fmtDate(i.ts) }, ago(i.ts), el("div", { class: "muted", style: "font-size:12px" }, EVENT[i.event] || i.event)),
+          el("td", {}, el("div", { class: "clip", title: m ? m.content : "" }, m ? m.content : "(deleted memory)"),
+            el("div", { class: "muted clip mono", title: i.situation || "" }, "on: " + (i.situation || "").replace(/\s+/g, " "))),
+          el("td", { class: "num" }, (i.score ?? 0).toFixed(2)),
+          el("td", { class: "outcome" }, el("i", { style: `--c:${o.color}` }), `${o.mark} ${o.label}`));
+      }))));
+  }
+
+  // ---------------------------------------------------------------- associations
+  $("graph-sub").textContent = DATA.graph.turns < 5
+    ? "Not enough turns observed yet: the graph starts after 5."
+    : `Strongest of ${DATA.graph.edges_total.toLocaleString()} learned edges (normalised PMI, support ≥ 2). Global across projects; words are shown stemmed.`;
+  $("word").addEventListener("input", renderEdges);
+  function renderEdges() {
+    const w = $("word").value.trim().toLowerCase();
+    const match = (t) => w.length >= 3 && (t.startsWith(w) || (t.length >= 4 && w.startsWith(t)));
+    let rows;
+    if (w) {
+      rows = DATA.graph.edges.filter(([a, b]) => match(a) || match(b))
+        .map(([a, b, n, p]) => (match(a) ? [a, b, n, p] : [b, a, n, p]));
+    } else rows = DATA.graph.edges;
+    rows = rows.slice(0, 30);
+    if (!rows.length) {
+      $("edges").replaceChildren(el("div", { class: "empty" }, w ? `No associations for “${w}” yet.` : "No associations learned yet."));
+      return;
+    }
+    $("edges").replaceChildren(...rows.map(([a, b, n, p]) => el("div", { class: "edge", title: `seen together in ${n} turns · NPMI ${p}` },
+      el("div", { class: "clip mono" }, `${a} ↔ ${b}`),
+      el("div", { class: "meter" }, el("div", { style: `width:${Math.round(p * 100)}%` })),
+      el("div", { class: "stat-line", style: "text-align:right" }, `×${n}`))));
+  }
+
+  function renderAll() { renderTiles(); renderChart(); renderMemories(); renderIntrusions(); renderEdges(); }
+  let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(renderChart, 120); });
+  renderAll();
+})();
+</script>
+</body>
+</html>

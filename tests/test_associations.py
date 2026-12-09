@@ -85,7 +85,8 @@ old = sqlite3.connect(Path(data) / "subconscious.db")
 old.executescript(V1)
 old.execute("""INSERT INTO memories (id, project, kind, content, cue_text, source, importance, created_at)
                VALUES ('mold001', ?, 'warning', 'Run the linter with `ruff check --fix` before committing.',
-                       'before git commit ruff lint', 'explicit', 0.9, strftime('%s','now'))""", (proj,))
+                       'before git commit ruff lint', 'explicit', 0.9, strftime('%s','now'))""",
+            (D.project_key(proj),))  # resolved path, as the plugin stores it (macOS: /var -> /private/var)
 old.commit()
 old.close()
 code, ctx, _ = hook(data, proj, "pretool", {"session_id": "M", "prompt_id": "m1", **bash("git commit -m 'lint ruff fixes'")})

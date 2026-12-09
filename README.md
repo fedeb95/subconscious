@@ -55,7 +55,7 @@ Puoi vedere tutto con `/subconscious:memories` (righe `also:` e `learned:`) e co
 
 ## Installazione
 
-Serve `python3` (3.9 o successivo, solo libreria standard) nel PATH. In CI il plugin è testato su Linux e macOS.
+Serve `python3` (3.9 o successivo, solo libreria standard) nel PATH. In CI il plugin è testato su Linux e macOS con Python 3.10 e 3.13.
 
 Il repository è anche un marketplace di plugin per Claude Code:
 
@@ -80,7 +80,7 @@ Le opzioni `use_llm` e `threshold` si cambiano da `/config`.
 .claude-plugin/marketplace.json   il marketplace (un solo plugin)
 plugins/subconscious/             il plugin: hook, script Python, comandi
 tests/                            test end-to-end (nessuna dipendenza, nessun modello reale)
-.github/workflows/tests.yml       CI: Linux e macOS, Python 3.9 e 3.13
+.github/workflows/tests.yml       CI: Linux e macOS, Python 3.10 e 3.13
 ```
 
 ## Comandi

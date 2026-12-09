@@ -1,0 +1,27 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.9", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: SQLite FTS5 available
+        run: python -c "import sqlite3; sqlite3.connect(':memory:').execute('create virtual table t using fts5(a)')"
+      - name: End-to-end scenario (no LLM)
+        run: python tests/test_scenario.py
+      - name: Associations (expansion, Hebbian, co-occurrence, migration)
+        run: python tests/test_associations.py
+      - name: LLM path with a mock model
+        run: python tests/test_llm_path.py

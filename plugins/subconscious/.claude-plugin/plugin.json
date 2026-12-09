@@ -1,0 +1,35 @@
+{
+  "name": "subconscious",
+  "displayName": "Subconscious",
+  "version": "0.2.0",
+  "description": "Involuntary memory for Claude Code: memories that surface on their own, before an action or after an error, without being asked for.",
+  "author": {
+    "name": "fedeb95",
+    "url": "https://github.com/fedeb95"
+  },
+  "homepage": "https://github.com/fedeb95/subconscious",
+  "repository": "https://github.com/fedeb95/subconscious",
+  "license": "MIT",
+  "keywords": [
+    "memory",
+    "involuntary-recall",
+    "hooks",
+    "agents"
+  ],
+  "userConfig": {
+    "use_llm": {
+      "type": "boolean",
+      "title": "Use a small model for consolidation and gating",
+      "description": "If on, the plugin calls `claude -p` with a small model (in the background) to distil lessons from the session and to double-check slow-path recollections. If off, everything runs on local heuristics only.",
+      "default": true
+    },
+    "threshold": {
+      "type": "number",
+      "title": "Intrusion threshold (0-1)",
+      "description": "Minimum score for a memory to surface. Higher = rarer, more precise intrusions.",
+      "default": 0.5,
+      "min": 0.1,
+      "max": 0.95
+    }
+  }
+}

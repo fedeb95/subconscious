@@ -1,0 +1,14 @@
+{
+  "name": "subconscious-memory",
+  "description": "Involuntary memory for Claude Code",
+  "owner": {
+    "name": "fedeb95"
+  },
+  "plugins": [
+    {
+      "name": "subconscious",
+      "source": "./plugins/subconscious",
+      "description": "Memories that surface on their own, before an action, on a related request or after an error, without being asked for."
+    }
+  ]
+}

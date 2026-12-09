@@ -1,0 +1,162 @@
+"""Tokenisation and situation/cue extraction. Pure stdlib, no LLM."""
+from __future__ import annotations
+
+import json
+import re
+
+# Small bilingual (EN/IT) stopword list: enough to stop FTS from matching on glue words.
+STOP = set(
+    """
+    a an the and or but if then else of to in on at by for with from as is are was were be been being
+    it its this that these those there here i you he she we they me my your our their not no yes do does
+    did done can could should would will shall may might must have has had just also only very so than
+    too into out up down over under again more most some any all each other such own same about after
+    before while when where why how what which who whom please let lets get got make made use used using
+    il lo la i gli le un uno una di da del della dei delle degli in con su per tra fra e ed o ma se che
+    chi cui non come dove quando perché perche anche più piu molto poco questo questa questi queste
+    quello quella sono sei è e' era erano essere ho hai ha abbiamo avete hanno fare fai fa facciamo
+    al allo alla ai agli alle dal dalla dai nel nella nei sul sulla sui mi ti ci vi si ne lo
+    poi già gia ora adesso qui qua là la allora quindi però pero cosa tutto tutti ogni
+    true false null none json txt md now ok okay good looks look too please thanks fine sure
+    bene grazie ok va vai fammi dai
+    """.split()
+)
+
+_WORD = re.compile(r"[A-Za-zÀ-ÿ_][A-Za-zÀ-ÿ0-9_\-\.]{1,}")
+_CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+_PATHLIKE = re.compile(r"(?:[\w.\-]+/)+[\w.\-]+")
+_NUM = re.compile(r"\b\d+(?:\.\d+)*\b")
+_HEX = re.compile(r"\b0x[0-9a-fA-F]+\b|\b[0-9a-f]{7,40}\b")
+_QUOTED_PATH = re.compile(r"(/[\w.\-]+)+")
+
+
+def stem(w: str) -> str:
+    """Deliberately crude EN/IT suffix stripping, applied identically to cues and situations
+    (deploying/deploy, tests/test, migrazioni/migrazione, tabelle/tabella)."""
+    if len(w) > 6 and w.endswith("ing"):
+        w = w[:-3]
+    elif len(w) > 5 and w.endswith("ed"):
+        w = w[:-2]
+    elif len(w) > 4 and w.endswith("s") and not w.endswith("ss"):
+        w = w[:-1]
+    if len(w) > 5 and w[-1] in "aeio":
+        w = w[:-1]
+    return w
+
+
+def tokens(text: str, keep_compound: bool = True) -> list[str]:
+    """Lower-cased content tokens. Splits snake/camel/kebab identifiers but also
+    keeps the compound (e.g. `docker-compose`, `test_db`) so exact identifiers match strongly."""
+    if not text:
+        return []
+    out: list[str] = []
+    for m in _WORD.finditer(text):
+        w = m.group(0).strip(".-_")
+        if not w:
+            continue
+        low = w.lower()
+        parts = re.split(r"[_\-\./]+", _CAMEL.sub("_", w))
+        parts = [p.lower() for p in parts if len(p) > 1]
+        if keep_compound and len(parts) > 1 and low not in STOP:
+            out.append(low)
+        for p in parts:
+            if p not in STOP and not p.isdigit():
+                out.append(stem(p))
+    return out
+
+
+def distinctive(text: str, limit: int = 40) -> list[str]:
+    """Unique tokens in order of first appearance, dropping very short ones."""
+    seen: dict[str, None] = {}
+    for t in tokens(text):
+        if len(t) >= 3 and t not in seen:
+            seen[t] = None
+        if len(seen) >= limit:
+            break
+    return list(seen)
+
+
+def paths(text: str) -> list[str]:
+    return list(dict.fromkeys(m.group(0) for m in _PATHLIKE.finditer(text or "")))
+
+
+def error_signature(error: str, max_lines: int = 3) -> str:
+    """Stable fingerprint of an error: first meaningful lines with numbers, hashes and
+    absolute paths normalised, so the same failure on another day still matches."""
+    lines = [l.strip() for l in (error or "").splitlines() if l.strip()]
+    # Skip the generic "Exit code N" line but keep it as a hint.
+    meaningful = [l for l in lines if not l.lower().startswith("exit code")] or lines
+    sig = " | ".join(meaningful[:max_lines])
+    sig = _HEX.sub("<h>", sig)
+    sig = _QUOTED_PATH.sub(lambda m: "<p>/" + m.group(0).rsplit("/", 1)[-1], sig)
+    sig = _NUM.sub("<n>", sig)
+    return sig[:300]
+
+
+def tool_situation(tool_name: str, tool_input: dict | None) -> str:
+    """Flatten a tool call into the text the subconscious 'perceives'."""
+    ti = tool_input or {}
+    bits = [tool_name or ""]
+    for key in ("command", "description", "file_path", "notebook_path", "path", "pattern", "url", "query", "prompt"):
+        v = ti.get(key)
+        if isinstance(v, str) and v:
+            bits.append(v[:500])
+    if tool_name in ("Edit", "MultiEdit"):
+        old = ti.get("old_string") or ""
+        bits.append(old[:200])
+    if tool_name.startswith("mcp__"):
+        try:
+            bits.append(json.dumps(ti, ensure_ascii=False)[:400])
+        except Exception:
+            pass
+    return "\n".join(b for b in bits if b)
+
+
+def tool_match_target(tool_name: str, tool_input: dict | None) -> str:
+    """The string that a memory's regex cue (cue_pattern) is matched against."""
+    ti = tool_input or {}
+    for key in ("command", "file_path", "notebook_path", "url", "path"):
+        v = ti.get(key)
+        if isinstance(v, str) and v:
+            return v
+    try:
+        return json.dumps(ti, ensure_ascii=False)[:600]
+    except Exception:
+        return ""
+
+
+def command_head(command: str, n: int = 2) -> str:
+    """`npm run test -- --watch` -> `npm run`; strips env assignments and sudo."""
+    first = re.split(r"&&|\|\||;|\|", command or "")[0]
+    words = [w for w in re.split(r"\s+", first.strip()) if w]
+    # drop leading VAR=value assignments and wrappers
+    while words and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0]) or words[0] in ("sudo", "time", "env", "nohup", "exec")):
+        words = words[1:]
+    if not words:
+        return ""
+    head = [words[0]]
+    # keep a subcommand (`git push`, `npm run`, `docker compose`) but not paths/args (`pytest tests/`)
+    for w in words[1:n]:
+        if re.fullmatch(r"[a-z][a-z0-9\-]*", w):
+            head.append(w)
+        else:
+            break
+    return " ".join(head)
+
+
+def clip(text: str, n: int) -> str:
+    text = (text or "").strip()
+    return text if len(text) <= n else text[: n - 1].rstrip() + "…"
+
+
+CORRECTION_MARKERS = re.compile(
+    r"(?ix)\b("
+    r"no[,!.]|non\s+(così|cosi|farlo|fare|usare|toccare)|sbagliat\w*|invece|ti\s+avevo\s+detto|"
+    r"smettila|basta\s+con|mai\s+\w+|sempre\s+\w+|ricorda(ti)?\b|"
+    r"wrong|instead|don'?t|do\s+not|never|always|stop\s+\w+ing|i\s+told\s+you|remember"
+    r")"
+)
+
+EXPLICIT_REMEMBER = re.compile(
+    r"(?is)^\s*(?:ricorda(?:ti)?(?:\s+che)?|remember(?:\s+that)?|nota\s+per\s+il\s+futuro|note\s+for\s+the\s+future)\s*[:,]?\s*(.+)$"
+)

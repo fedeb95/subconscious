@@ -76,6 +76,94 @@ def distinctive(text: str, limit: int = 40) -> list[str]:
     return list(seen)
 
 
+# ---------------------------------------------------------------- machine noise
+# Tool calls are full of tokens that say where things run, not what is being done: temp dirs
+# (/tmp/claude-1003/...), the home folder and user name, the project's own absolute path,
+# redirections, ids. They co-occur in every turn and would otherwise dominate the association graph.
+
+INFRA = set("""
+    tmp temp var usr opt private folders users home root null proc sys bin sbin lib64 cache caches
+    claude anthropic local share config
+    cd ls cat echo tail head grep rg sed awk xargs sort uniq wc less mkdir rm cp mv chmod touch pwd
+    which export source bash sh zsh true false set
+""".split())
+
+_EPHEMERAL = re.compile(
+    r"(?:/private)?/(?:tmp|var/folders)/\S*"   # temp files and dirs, whole path
+    r"|\S*/\.claude/\S*"                       # Claude Code's own state
+    r"|/dev/null|\b\d?>&\d\b|\b\d>"              # redirections
+)
+_HEXISH = re.compile(r"^(?=.*\d)[0-9a-f\-]{8,}$")
+
+
+def _path_parts(p: str) -> set[str]:
+    return {stem(x.lower()) for x in re.split(r"[/\\]+", p or "") if x} | {x.lower() for x in re.split(r"[/\\]+", p or "") if x}
+
+
+_MACHINE: set[str] | None = None
+
+
+def machine_tokens() -> set[str]:
+    global _MACHINE
+    if _MACHINE is None:
+        import getpass
+        import os
+        import tempfile
+        toks = set(INFRA)
+        toks |= _path_parts(os.path.expanduser("~"))
+        toks |= _path_parts(tempfile.gettempdir())
+        try:
+            toks.add(getpass.getuser().lower())
+        except Exception:
+            pass
+        _MACHINE = toks
+    return _MACHINE
+
+
+def strip_machine(text: str, project: str | None = None) -> str:
+    """Remove the parts of a command or path that describe the machine, not the work."""
+    import os
+    if not text:
+        return ""
+    out = _EPHEMERAL.sub(" ", text)
+    for prefix in filter(None, [project if project and project != "*" else None, os.path.expanduser("~")]):
+        out = out.replace(prefix.rstrip("/") + "/", " ").replace(prefix, " ")
+    return out
+
+
+USER_IGNORE: set[str] = set()   # filled from config "ignore_tokens" (see `cli.py ignore`)
+
+
+def set_user_ignore(words) -> None:
+    USER_IGNORE.clear()
+    for w in words or []:
+        w = str(w).strip().lower()
+        if w:
+            USER_IGNORE.update({w, stem(w)})
+
+
+def is_noise(t: str, extra: set[str] | frozenset = frozenset()) -> bool:
+    if t in extra or t in machine_tokens() or t in USER_IGNORE:
+        return True
+    if len(t) > 30 or _HEXISH.match(t):
+        return True
+    # ids and versioned junk: claude-1003, run_20251203, a1b2c3d4 (keeps e2e, s3, k8s, py3, http2)
+    if any(c.isdigit() for c in t) and (len(t) >= 6 or re.search(r"\d{3,}", t)):
+        return True
+    return False
+
+
+def clean_tokens(text: str, project: str | None = None, limit: int = 40) -> list[str]:
+    """distinctive() for association learning: machine paths stripped, noise tokens dropped."""
+    extra = frozenset(_path_parts(project)) if project and project != "*" else frozenset()
+    return [t for t in distinctive(strip_machine(text, project), limit * 2) if not is_noise(t, extra)][:limit]
+
+
+def related(a: str, b: str) -> bool:
+    """Same word in two shapes (deploy / deploy-staging, test / tests): not an association."""
+    return a == b or a in b or b in a
+
+
 def paths(text: str) -> list[str]:
     return list(dict.fromkeys(m.group(0) for m in _PATHLIKE.finditer(text or "")))
 

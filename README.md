@@ -55,7 +55,7 @@ Stop ──► feedback: was the memory used? importance ± and Hebbian learning
 Recall stays local and model-free, but it is no longer purely lexical. Three mechanisms make that possible:
 
 1. **Cue expansion at write time.** Every memory gets multilingual synonyms and 3-5 *hypothetical situations* (requests, commands, paths) in which it should come back. Distilled memories get them during consolidation; explicit ones, corrections and heuristic lessons get them in the background, with a single batched model call. With `/subconscious:remember`, Claude writes them itself (`--also`) at no extra cost. The model only works when a memory is written: recall remains an index lookup.
-2. **Co-occurrence graph.** Every turn (your words plus what Claude did) is a window. Token pairs that keep appearing together become edges, weighted with normalized PMI and a minimum support of 2. At recall time activation spreads one hop: if you always say "ship" and then `make deploy-staging` runs, "ship it to staging" recalls the deploy memory even though you never named it. The same counts provide the IDF.
+2. **Co-occurrence graph.** Every turn is a window made of two sides: your words and what Claude did. Edges only ever link a word of yours to an action token; two tokens of the same command or path always appear together and would associate trivially. Before counting, machine noise is stripped: temp dirs, the home and project paths, ids like `claude-1003`, redirections and shell glue (`cd`, `cat`, `tail`…). Edges are weighted with normalized PMI and need a support that grows with history (2 turns, then 3 from 100 turns, 4 from 400). At recall time activation spreads one hop: if you always say "ship" and then `make deploy-staging` runs, "ship it to staging" recalls the deploy memory even though you never named it. The same counts provide the IDF. If something noisy still gets through in your setup, `/subconscious:associations ignore <word>` removes it and stops it from being learned again.
 3. **Hebbian learning.** When a memory is used, the words of the situation that summoned it join its associations (growing weight, at most 30 per memory). When it's ignored, the associations present in that situation weaken. Ubiquitous words are never learned.
 
 You can inspect all of this with `/subconscious:memories` (the `also:` and `learned:` lines) and `/subconscious:log` (graph size, memories awaiting expansion). Databases from the previous version are migrated automatically.
@@ -98,6 +98,7 @@ tests/                            end-to-end tests (no dependencies, no real mod
 | `/subconscious:memories [--all]` | What the memory holds for this project: importance, cue, how often each memory surfaced and was used |
 | `/subconscious:log` | Recent intrusions, what triggered them, their outcome, and the overall **intrusion precision** |
 | `/subconscious:forget <id>` | Delete a memory |
+| `/subconscious:associations [word]` | Strongest learned associations, or those of one word; `ignore <word>…` to drop noisy words for good |
 | `/subconscious:dashboard [--serve]` | Open the dashboard (below) |
 
 You can also start a prompt with "remember that…" (or the Italian "ricorda che…"): it is stored as an explicit memory.
@@ -135,7 +136,7 @@ Advanced settings go in `config.json`, inside the plugin's data folder (`~/.clau
 
 ```bash
 python3 tests/test_scenario.py      # 22 end-to-end checks, no LLM
-python3 tests/test_associations.py  # migration, expansion, Hebbian, co-occurrence (14 checks)
+python3 tests/test_associations.py  # migrations, expansion, Hebbian, co-occurrence, noise filtering (23 checks)
 python3 tests/test_llm_path.py      # consolidation and gate with a mock model
 python3 tests/test_dashboard.py     # dashboard file, embedded data safety, live server
 ```

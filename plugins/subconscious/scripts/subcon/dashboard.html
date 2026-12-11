@@ -246,7 +246,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
       tile(`Intrusions, last ${DATA.days} days`, inj.length.toLocaleString(), `${pending} awaiting feedback`),
       tile("Intrusion precision", judged ? Math.round((100 * used) / judged) + "%" : "–",
            judged ? `${used} used of ${judged} judged` : "no feedback yet"),
-      tile("Association graph", DATA.graph.turns.toLocaleString() + " turns", `${DATA.graph.edges_total.toLocaleString()} edges with support ≥ 2`),
+      tile("Association graph", DATA.graph.turns.toLocaleString() + " turns", `${DATA.graph.edges_total.toLocaleString()} edges seen in ≥ ${DATA.graph.min_support} turns`),
       tile("Still to process", `${DATA.pending.expansion}`, `memories awaiting cue expansion · ${DATA.pending.episodes} raw episodes`),
     );
   }
@@ -443,7 +443,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   // ---------------------------------------------------------------- associations
   $("graph-sub").textContent = DATA.graph.turns < 5
     ? "Not enough turns observed yet: the graph starts after 5."
-    : `Strongest of ${DATA.graph.edges_total.toLocaleString()} learned edges (normalised PMI, support ≥ 2). Global across projects; words are shown stemmed.`;
+    : `Strongest of ${DATA.graph.edges_total.toLocaleString()} edges between your words and Claude's actions (normalised PMI, seen in ≥ ${DATA.graph.min_support} turns). Global across projects; words are shown stemmed.`;
   $("word").addEventListener("input", renderEdges);
   function renderEdges() {
     const w = $("word").value.trim().toLowerCase();

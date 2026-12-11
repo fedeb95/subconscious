@@ -7,6 +7,8 @@
   cli.py [--data DIR] forget <id>
   cli.py [--data DIR] stats
   cli.py [--data DIR] dashboard [--out FILE] [--no-open] [--serve [--port 8765]]
+  cli.py [--data DIR] graph [--top 30] [--word WORD]
+  cli.py [--data DIR] ignore WORD [WORD...]     never associate these words (and forget what was learned)
 """
 from __future__ import annotations
 
@@ -55,6 +57,11 @@ def main(argv=None) -> int:
     dsh.add_argument("--no-open", action="store_true", help="don't open it in the browser")
     dsh.add_argument("--serve", action="store_true", help="serve it live on 127.0.0.1 instead of writing a file")
     dsh.add_argument("--port", type=int, default=8765)
+    g = sub.add_parser("graph", help="strongest learned associations")
+    g.add_argument("--top", type=int, default=30)
+    g.add_argument("--word", help="only associations of this word")
+    ig = sub.add_parser("ignore", help="never learn associations for these words")
+    ig.add_argument("words", nargs="+")
     args = ap.parse_args(argv)
 
     ddir = C.data_dir(args.data)
@@ -126,6 +133,37 @@ def main(argv=None) -> int:
             except Exception:
                 pass
             print("opened in your browser" if opened else "open it in a browser to view it")
+    elif args.cmd == "graph":
+        from subcon import dashboard as DB
+        edges = DB.collect(conn, cfg, ddir)["graph"]["edges"]
+        if args.word:
+            w = T.stem(args.word.lower())
+            edges = [e for e in edges if e[0].startswith(w) or e[1].startswith(w)]
+        if not edges:
+            print("No associations yet." if not args.word else f"No associations for '{args.word}'.")
+        for a, b, n, npmi in edges[:args.top]:
+            print(f"{a:>24} <-> {b:<24} turns={n:<4} npmi={npmi:.2f}")
+    elif args.cmd == "ignore":
+        import json
+        f = ddir / "config.json"
+        try:
+            user = json.loads(f.read_text()) if f.exists() else {}
+        except Exception:
+            user = {}
+        words = sorted(set(user.get("ignore_tokens", [])) | {w.lower() for w in args.words})
+        user["ignore_tokens"] = words
+        f.write_text(json.dumps(user, indent=2, ensure_ascii=False) + "\n")
+        T.set_user_ignore(words)
+        gone = set()
+        for w in args.words:
+            for form in {w.lower(), T.stem(w.lower())}:
+                gone.add(form)
+        ph = ",".join("?" * len(gone))
+        n = conn.execute(f"DELETE FROM cooc WHERE a IN ({ph}) OR b IN ({ph})", (*gone, *gone)).rowcount
+        conn.execute(f"DELETE FROM token_df WHERE token IN ({ph})", tuple(gone))
+        from subcon import assoc as A
+        A.clean_assoc(conn)
+        print(f"ignoring {', '.join(args.words)}: removed {n} associations; list saved in {f}")
     elif args.cmd == "stats":
         m = conn.execute("SELECT COUNT(*) n, SUM(active) a FROM memories").fetchone()
         i = conn.execute("""SELECT COUNT(*) n, SUM(outcome='used') u, SUM(outcome='ignored') g FROM injections""").fetchone()

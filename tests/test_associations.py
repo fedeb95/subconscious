@@ -21,6 +21,7 @@ from subcon import assoc as A  # noqa: E402
 from subcon import config as C  # noqa: E402
 from subcon import db as D  # noqa: E402
 from subcon import recall as R  # noqa: E402
+from subcon import text as D_text  # noqa: E402
 
 FAILED = 0
 
@@ -92,8 +93,8 @@ old.close()
 code, ctx, _ = hook(data, proj, "pretool", {"session_id": "M", "prompt_id": "m1", **bash("git commit -m 'lint ruff fixes'")})
 conn = D.connect(Path(data))
 cols = {r[1] for r in conn.execute("PRAGMA table_info(memories)")}
-check("v1 database migrated in place (new columns, version 2)",
-      {"cue_expansion", "assoc", "assoc_text"} <= cols and conn.execute("PRAGMA user_version").fetchone()[0] == 2, cols)
+check("v1 database migrated in place (new columns, current version)",
+      {"cue_expansion", "assoc", "assoc_text"} <= cols and conn.execute("PRAGMA user_version").fetchone()[0] == D.SCHEMA_VERSION, cols)
 check("old memories survive the migration and are still recalled", "ruff check" in ctx, ctx)
 
 # ================================================================ 2. cue expansion
@@ -192,8 +193,69 @@ code, ctx, _ = hook(data, proj, "prompt", {"session_id": "P2", "prompt_id": "q",
 check("spreading does not make unrelated requests noisy", "deploy-staging" not in ctx, ctx)
 print(cli(data, proj, "stats"))
 
+# ================================================================ 5. machine noise stays out of the graph
+data, proj = make("subcon-noise-")
+tmpdir = "/tmp/claude-1003"
+for i in range(5):
+    turn(data, proj, f"N{i}", "s", f"ship it please ({i})",
+         f"cd {tmpdir}/build-{i} && make deploy-staging 2>&1 | tail -20",
+         f"cat {proj}/k8s/staging.yaml > /dev/null")
+chores = ["fix the flaky login test", "tidy the readme", "profile the import", "bump the linter",
+          "check the logs", "rename the util module", "look at the failing build", "clean the cache"]
+for j, pr in enumerate(chores * 2):
+    turn(data, proj, f"C{j}", "c", pr,
+         f"cd {tmpdir}/work-{j} && ls -la {proj}/src > {tmpdir}/out-{j}.txt",
+         f"python3 {os.path.expanduser('~')}/.claude/hooks/x.py run_2025120{j % 10}")
+for s_ in [f"N{i}" for i in range(5)] + [f"C{j}" for j in range(16)]:
+    hook(data, proj, "stop", {"session_id": s_, "stop_hook_active": False, "last_assistant_message": "ok"})
+conn = D.connect(Path(data))
+edges = [tuple(r) for r in conn.execute("SELECT a, b, n FROM cooc")]
+toks = {t for a, b, _ in edges for t in (a, b)}
+proj_name = Path(proj).name.lower()
+bad = {t for t in toks if t in ("tmp", "claude", "claude-1003", "tail", "cat", "null", "dev", "ls") or "1003" in t
+       or proj_name in t or t.startswith("run_2025") or t.startswith("work-") or t.startswith("build-")}
+check("no machine noise in the graph (temp dirs, ids, project path, shell glue)", not bad, sorted(bad))
+words = set()
+for r in conn.execute("SELECT text FROM episodes WHERE kind = 'prompt'"):
+    words |= set(D_text.clean_tokens(r[0]))
+same_side = [(a, b) for a, b, _ in edges if (a in words) == (b in words) and not (a in words and b in words)]
+check("edges only link a user word to an action token", not same_side, same_side[:5])
+stats = A.Stats(conn)
+neigh = A.spread(conn, R.weights_from_text("ship it"), stats)
+check("the real association survives the filtering ('ship' -> deploy-staging)", "deploy-staging" in neigh, neigh)
+check("no self-association of a word with its own compound", ("deploy", "deploy-staging") not in {(a, b) for a, b, _ in edges})
+
+out = cli(data, proj, "ignore", "staging")
+conn2 = D.connect(Path(data))
+check("`ignore` removes a word's associations and stops relearning it",
+      conn2.execute("SELECT COUNT(*) FROM cooc WHERE a = 'stag' OR b = 'stag'").fetchone()[0] == 0
+      and "staging" in json.loads((Path(data) / "config.json").read_text())["ignore_tokens"], out)
+turn(data, proj, "N9", "s", "ship it", "make deploy-staging")
+hook(data, proj, "stop", {"session_id": "N9", "stop_hook_active": False, "last_assistant_message": "ok"})
+check("ignored words are not relearned",
+      conn2.execute("SELECT COUNT(*) FROM cooc WHERE a = 'stag' OR b = 'stag'").fetchone()[0] == 0)
+conn2.close()
+
+# ================================================================ 6. upgrading a v2 store with a noisy graph
+conn.execute("INSERT OR REPLACE INTO cooc VALUES ('claude-1003', 'tmp', 40, 0)")
+mid = conn.execute("SELECT id FROM memories LIMIT 1").fetchone()
+if mid is None:
+    D.add_memory(conn, project=D.project_key(proj), kind="fact", content="x", source="explicit", importance=0.5)
+    mid = conn.execute("SELECT id FROM memories LIMIT 1").fetchone()
+D.set_assoc(conn, mid[0], {"tmp": 0.9, "claude-1003": 0.8, "ship": 0.5})
+conn.execute("PRAGMA user_version = 2")
+conn.close()
+conn = D.connect(Path(data))
+check("v2 -> v3: noisy graph forgotten", conn.execute("SELECT COUNT(*) FROM cooc WHERE a = 'claude-1003'").fetchone()[0] == 0)
+check("v2 -> v3: noisy learned words removed, real ones kept",
+      D.get_assoc(conn.execute("SELECT * FROM memories WHERE id = ?", (mid[0],)).fetchone()) == {"ship": 0.5})
+conn.execute("UPDATE episodes SET ts = ts - 3600")  # those sessions ended a while ago
+hook(data, proj, "stop", {"session_id": "after-upgrade", "stop_hook_active": False, "last_assistant_message": "ok"})
+neigh = A.spread(conn, R.weights_from_text("ship it"), A.Stats(conn))
+check("v2 -> v3: graph relearned from kept episodes at the next Stop", "deploy-staging" in neigh, neigh)
+
 err = [p for p in Path(tempfile.gettempdir()).glob("subcon-*/errors.log") if p.stat().st_size]
 check("no errors logged", not any("subcon-mig-" in str(p) or "subcon-exp-" in str(p) or "subcon-heb-" in str(p)
-                                  or "subcon-pmi-" in str(p) for p in err), [p.read_text()[-800:] for p in err])
+                                  or "subcon-pmi-" in str(p) or "subcon-noise-" in str(p) for p in err), [p.read_text()[-800:] for p in err])
 print("ALL PASSED" if not FAILED else f"{FAILED} FAILED")
 sys.exit(1 if FAILED else 0)

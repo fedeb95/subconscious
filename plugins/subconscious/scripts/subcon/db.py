@@ -1,6 +1,7 @@
 """SQLite store (WAL, FTS5). One file for all projects; rows are scoped by project key, '*' = global.
 
-Schema version 2 adds non-lexical relevance:
+Schema version 3 relearns the association graph with cross-side edges and noise filtering
+(no table changes). Schema version 2 added non-lexical relevance:
   memories.cue_expansion - synonyms / paraphrases / hypothetical situations written at encoding time
   memories.assoc         - Hebbian associations learned from feedback (JSON token -> weight)
   token_df, cooc         - co-occurrence graph between tokens, per user turn (for PMI spreading)
@@ -14,7 +15,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -122,9 +123,32 @@ def _statements(script: str):
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
+    _migrate_v2(conn)
+    _migrate_v3(conn)
+
+
+def _migrate_v3(conn: sqlite3.Connection) -> None:
+    """The graph learned by v2 is dominated by machine noise (temp dirs, paths, ids): forget it and
+    relearn it, with the new rules, from the episodes still kept. Clean learned associations too."""
+    from . import assoc as A
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if conn.execute("PRAGMA user_version").fetchone()[0] >= 3:
+            conn.execute("COMMIT")
+            return
+        A.rebuild_graph(conn)
+        A.clean_assoc(conn)
+        conn.execute("PRAGMA user_version = 3")
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+
+
+def _migrate_v2(conn: sqlite3.Connection) -> None:
     conn.execute("BEGIN IMMEDIATE")  # serialise concurrent hook processes
     try:
-        if conn.execute("PRAGMA user_version").fetchone()[0] >= SCHEMA_VERSION:
+        if conn.execute("PRAGMA user_version").fetchone()[0] >= 2:
             conn.execute("COMMIT")
             return
         had = conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'memories'").fetchone() is not None
@@ -144,7 +168,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
                 conn.execute(stmt)
         if had:
             conn.execute("INSERT INTO memories_fts(memories_fts) VALUES ('rebuild')")
-        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        conn.execute("PRAGMA user_version = 2")
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")

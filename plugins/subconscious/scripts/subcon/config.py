@@ -28,6 +28,8 @@ DEFAULTS: dict = {
                     "--settings", "{\"disableAllHooks\": true}"],
     "llm_timeout": 60,
     "consolidate_min_episodes": 1, # only consolidate when there is something salient
+    # --- associations ---
+    "ignore_tokens": [],           # words never to learn associations for (see `cli.py ignore`)
 }
 
 
@@ -64,4 +66,6 @@ def load(ddir: Path) -> dict:
                 key = k[len(prefix):].lower()
                 if key in cfg and not isinstance(cfg[key], (dict, list)):
                     cfg[key] = _coerce(v)
+    from . import text as T
+    T.set_user_ignore(cfg.get("ignore_tokens"))
     return cfg
